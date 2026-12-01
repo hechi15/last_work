@@ -1,16 +1,79 @@
-# React + Vite
+# 나의 지출 노트
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+수입과 지출을 기록하고, 이번 달 합계와 예산 사용 상태를 한눈에 보여 주는 개인 지출 관리 웹 서비스입니다.
 
-Currently, two official plugins are available:
+## 지금까지 만든 기능
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- 로그인 화면 (입력 확인까지. 실제 로그인은 Firebase 연결 때 붙일 예정)
+- 수입/지출 내역 등록, 금액 확인 (0보다 큰 숫자만 허용)
+- 이번 달 수입 합계, 지출 합계, 잔액 보기 (지난 달 내역은 합계에서 제외)
+- 월 예산 정하기와 예산 상태 표시 (정상 / 주의 / 초과)
+  - 지출이 예산의 70% 이상이면 주의, 예산을 넘으면 초과 (딱 100%는 주의)
+- 내역이 없을 때 안내 문구 보여주기
+- 좁은 화면(모바일)에서도 깨지지 않는 화면
 
-## React Compiler
+## 사용 기술
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React (Vite), React Router
+- 테스트: Vitest
+- 자동 검사: GitHub Actions (테스트와 빌드를 push, PR 때마다 실행)
+- 예정: Firebase Authentication, Firebase 데이터 저장
 
-## Expanding the ESLint configuration
+## 실행 방법
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+git clone https://github.com/hechi15/last_work.git
+cd last_work
+npm install
+npm run dev     # 개발 서버 실행 (http://localhost:5173)
+npm test        # 자동 테스트
+npm run build   # 배포용 파일 만들기
+```
+
+## 폴더 구조
+
+- `src/pages`: 화면 파일 (로그인 화면, 메인 화면)
+- `src/utils`: 계산하는 코드와 테스트
+- `.github/workflows`: 자동 검사 설정
+
+## 진행 현황
+
+- [x] 프로젝트 만들기, 로그인/메인 화면 나누기
+- [x] 월 합계와 예산 상태
+- [x] 계산 코드를 따로 분리, 테스트 추가, 자동 검사
+- [x] 화면 꾸미기 (CSS)
+- [ ] Firebase 로그인, 데이터 저장, 보안 규칙
+- [ ] 디자인 패턴 적용 (최소 8개)
+- [ ] 지난 달 내역 수정/삭제 막기
+- [ ] JCloud 배포
+- [ ] 보고서, 시연 영상
+
+## 검증 기록
+
+| 준비 상태 | 수행 동작 | 예상 결과 | 실제 결과 |
+|---|---|---|---|
+| 이번 달 지출 16,500원 | 예산 100000 입력 | 초록색 '정상' (16.5% 사용) | 같음 |
+| 이번 달 지출 16,500원 | 예산 20000 입력 | 주황색 '주의' (82.5% 사용) | 같음 |
+| 이번 달 지출 16,500원 | 예산 10000 입력 | 빨간색 '초과' (165.0% 사용) | 같음 |
+| 예산 300,000원, 지출 210,000원 | 예산 상태 확인 | '주의' (정확히 70.0%) | 같음 |
+| 주의 기준을 일부러 70에서 80으로 바꿈 | 테스트 실행 | '딱 70%이면 주의다' 테스트가 실패 | 실패하는 것을 확인, 원래대로 되돌리니 통과 |
+| 내역이 하나도 없음 | 메인 화면 열기 | 안내 문구, 합계 모두 0원 | 같음 |
+| 화면을 300%로 확대 | 메인 화면 보기 | 가로 스크롤 없이 요약이 세로로 쌓임 | 같음 |
+| 로그인 화면 | 빈칸으로 로그인 | 빨간 오류 문구 | 같음 |
+| 로그인 화면 | 6자 미만 비밀번호로 로그인 | 빨간 오류 문구 | 같음 |
+| 로그인 화면 | 이메일과 6자 이상 비밀번호로 로그인 | 메인 화면으로 이동 | 같음 |
+| 코드 전체 | 테스트, 문법 검사, 빌드 | 모두 통과 | 테스트 8개 통과, 문법 검사 통과, 빌드 성공 |
+
+아직 확인 전인 항목 (Firebase 연결 후 확인 예정): 새로고침 후 데이터 유지, 비로그인 상태에서 메인 화면 접근, 다른 사용자의 데이터 접근, 지난 달 내역 수정/삭제 막기, 저장 실패 처리.
+
+## 디자인 패턴 기록
+
+| 패턴 | 적용 위치 | 이유 |
+|---|---|---|
+| (아직 없음. 적용할 때마다 한 줄씩 추가) | | |
+
+## AI·외부 자료 사용 기록
+
+| 사용한 것 | 도움받은 내용 | 내가 직접 확인한 방법 |
+|---|---|---|
+| Claude (AI) | 프로젝트 진행 순서, 코드 초안, Git/GitHub 사용 방법 안내, README 작성초안 제시 | 1. 직접 작성한 코드를 테스트하며 문제점을 확인함<br>2. 수정할 점과 개선할 점을 받아 코드를 고침<br>3. 모르는 코드는 전체 코드를 받아 오류가 없는지 확인한 뒤, 내가 원하는 방향에 맞게 수정함 |
