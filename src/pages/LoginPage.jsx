@@ -24,25 +24,27 @@ function LoginPage() {
   }
 
   return (
-    <div>
+    <div className="page login-page">
       <h1>로그인</h1>
 
-      <form onSubmit={handleSubmit}>
-        <input
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="name@company.com"
-        />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="비밀번호 (6자 이상)"
-        />
-        <button type="submit">로그인</button>
-      </form>
+      <section className="card">
+        <form className="form-row form-column" onSubmit={handleSubmit}>
+          <input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@company.com"
+          />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="비밀번호 (6자 이상)"
+          />
+          <button type="submit">로그인</button>
+        </form>
 
-      {error && <p style={{ color: 'tomato' }}>{error}</p>}
+        {error && <p className="error">{error}</p>}
+      </section>
     </div>
   )
 }

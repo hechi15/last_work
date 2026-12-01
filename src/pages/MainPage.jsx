@@ -13,6 +13,13 @@ const initialEntries = [
   { id: 4, type: 'expense', amount: 30000, category: '문화', memo: '지난 달 영화와 책', date: toDateText(lastMonthDay) },
 ]
 
+// 예산 상태 글자 -> 색 이름표
+const statusClass = {
+  정상: 'status-ok',
+  주의: 'status-warn',
+  초과: 'status-over',
+}
+
 function MainPage() {
   const [entries, setEntries] = useState(initialEntries)
   const [type, setType] = useState('expense')
@@ -65,19 +72,30 @@ function MainPage() {
   }
 
   return (
-    <div>
+    <div className="page">
       <h1>나의 지출 노트</h1>
 
-      <section>
+      <section className="card">
         <h2>{thisMonth} 요약</h2>
-        <p>수입 합계: {incomeTotal.toLocaleString()}원</p>
-        <p>지출 합계: {expenseTotal.toLocaleString()}원</p>
-        <p>잔액: {balance.toLocaleString()}원</p>
+        <div className="summary">
+          <div className="summary-item">
+            <span className="label">수입 합계</span>
+            <strong className="income">{incomeTotal.toLocaleString()}원</strong>
+          </div>
+          <div className="summary-item">
+            <span className="label">지출 합계</span>
+            <strong className="expense">{expenseTotal.toLocaleString()}원</strong>
+          </div>
+          <div className="summary-item">
+            <span className="label">잔액</span>
+            <strong>{balance.toLocaleString()}원</strong>
+          </div>
+        </div>
       </section>
 
-      <section>
+      <section className="card">
         <h2>이번 달 예산</h2>
-        <form onSubmit={handleBudgetSubmit}>
+        <form className="form-row" onSubmit={handleBudgetSubmit}>
           <input
             value={budgetInput}
             onChange={(e) => {
@@ -88,52 +106,75 @@ function MainPage() {
           />
           <button type="submit">예산 정하기</button>
         </form>
-        {budgetError && <p style={{ color: 'tomato' }}>{budgetError}</p>}
+        {budgetError && <p className="error">{budgetError}</p>}
         {budgetResult === null ? (
-          <p>아직 예산을 정하지 않았어요</p>
+          <p className="hint">아직 예산을 정하지 않았어요</p>
         ) : (
           <>
             <p>
               예산: {budget.toLocaleString()}원 / 남은 예산: {(budget - expenseTotal).toLocaleString()}원
             </p>
             <p>
-              상태: {budgetResult.status} (예산의 {budgetResult.usedPercent}% 사용)
+              상태:{' '}
+              <span className={`status ${statusClass[budgetResult.status]}`}>{budgetResult.status}</span>{' '}
+              (예산의 {budgetResult.usedPercent}% 사용)
             </p>
           </>
         )}
       </section>
 
-      <form onSubmit={handleSubmit}>
-        <select value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="expense">지출</option>
-          <option value="income">수입</option>
-        </select>
-        <input
-          value={amount}
-          onChange={(e) => {
-            setAmount(e.target.value)
-            setError('')
-          }}
-          placeholder="금액 (예: 12000)"
-        />
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option>식비</option>
-          <option>교통</option>
-          <option>문화</option>
-          <option>기타</option>
-        </select>
-        <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="메모" />
-        <button type="submit">등록</button>
-      </form>
-      {error && <p style={{ color: 'tomato' }}>{error}</p>}
+      <section className="card">
+        <h2>내역 등록</h2>
+        <form className="form-row" onSubmit={handleSubmit}>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="expense">지출</option>
+            <option value="income">수입</option>
+          </select>
+          <input
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              setError('')
+            }}
+            placeholder="금액 (예: 12000)"
+          />
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option>식비</option>
+            <option>교통</option>
+            <option>문화</option>
+            <option>기타</option>
+          </select>
+          <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="메모" />
+          <button type="submit">등록</button>
+        </form>
+        {error && <p className="error">{error}</p>}
+      </section>
 
-      <ul>
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            {entry.date} [{entry.type === 'income' ? '수입' : '지출'}] {entry.category} - {entry.memo}: {entry.amount}원
-          </li>
-        ))}
-      </ul>
+      <section className="card">
+        <h2>내역 목록</h2>
+        {entries.length === 0 ? (
+          <p className="hint">아직 등록한 내역이 없어요. 위에서 첫 내역을 등록해 보세요.</p>
+        ) : (
+          <ul className="entry-list">
+            {entries.map((entry) => (
+              <li key={entry.id} className="entry">
+                <div className="entry-info">
+                  <span className={entry.type === 'income' ? 'badge badge-income' : 'badge badge-expense'}>
+                    {entry.type === 'income' ? '수입' : '지출'}
+                  </span>
+                  <span className="entry-category">{entry.category}</span>
+                  {entry.memo !== '' && <span className="entry-memo">{entry.memo}</span>}
+                  <div className="entry-date">{entry.date}</div>
+                </div>
+                <strong className={entry.type === 'income' ? 'income' : 'expense'}>
+                  {entry.type === 'income' ? '+' : '-'}
+                  {entry.amount.toLocaleString()}원
+                </strong>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   )
 }
