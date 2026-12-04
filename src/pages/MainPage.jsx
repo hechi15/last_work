@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { toDateText } from '../utils/date'
 import { calculateMonthlySummary, getBudgetStatus } from '../utils/summary'
+import { useNavigate } from 'react-router-dom'
+import { logOut } from '../auth/authService'
+import { useAuth } from '../auth/useAuth'
 
 // 샘플 내역: 오늘 날짜 3개 + 지난 달 날짜 1개
 const today = new Date()
@@ -21,6 +24,18 @@ const statusClass = {
 }
 
 function MainPage() {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [logoutError, setLogoutError] = useState('')
+
+  async function handleLogout() {
+    try {
+      await logOut()
+      navigate('/login')
+    } catch {
+      setLogoutError('로그아웃에 실패했어요. 다시 시도해 주세요')
+    }
+  }
   const [entries, setEntries] = useState(initialEntries)
   const [type, setType] = useState('expense')
   const [amount, setAmount] = useState('')
@@ -73,7 +88,16 @@ function MainPage() {
 
   return (
     <div className="page">
-      <h1>나의 지출 노트</h1>
+        <div className="page-header">
+        <h1>나의 지출 노트</h1>
+        <div className="user-box">
+          <span className="label">{user ? user.email : ''}</span>
+          <button type="button" className="logout-button" onClick={handleLogout}>
+            로그아웃
+          </button>
+        </div>
+      </div>
+      {logoutError && <p className="error">{logoutError}</p>}
 
       <section className="card">
         <h2>{thisMonth} 요약</h2>
