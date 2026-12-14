@@ -1,20 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { toDateText } from '../utils/date'
 import { calculateMonthlySummary, getBudgetStatus } from '../utils/summary'
-import { useNavigate } from 'react-router-dom'
 import { logOut } from '../auth/authService'
 import { useAuth } from '../auth/useAuth'
-
-// 샘플 내역: 오늘 날짜 3개 + 지난 달 날짜 1개
-const today = new Date()
-const lastMonthDay = new Date(today.getFullYear(), today.getMonth() - 1, 15)
-
-const initialEntries = [
-  { id: 1, type: 'income', amount: 200000, category: '용돈', memo: '이번 달 용돈', date: toDateText(today) },
-  { id: 2, type: 'expense', amount: 12000, category: '식비', memo: '점심', date: toDateText(today) },
-  { id: 3, type: 'expense', amount: 4500, category: '식비', memo: '카페', date: toDateText(today) },
-  { id: 4, type: 'expense', amount: 30000, category: '문화', memo: '지난 달 영화와 책', date: toDateText(lastMonthDay) },
-]
+import { createEntry } from '../domain/entry'
+import { sortNewestFirst } from '../domain/sortEntries'
+import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
 
 // 예산 상태 글자 -> 색 이름표
 const statusClass = {
@@ -26,17 +18,17 @@ const statusClass = {
 function MainPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const uid = user ? user.uid : null
+  const repository = useMemo(() => createFirestoreTransactionRepository(), [])
   const [logoutError, setLogoutError] = useState('')
 
-  async function handleLogout() {
-    try {
-      await logOut()
-      navigate('/login')
-    } catch {
-      setLogoutError('로그아웃에 실패했어요. 다시 시도해 주세요')
-    }
-  }
-  const [entries, setEntries] = useState(initialEntries)
+  // 내역: Firestore에서 불러온다
+  const [entries, setEntries] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+
   const [type, setType] = useState('expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('식비')
@@ -48,30 +40,70 @@ function MainPage() {
   const [budgetInput, setBudgetInput] = useState('')
   const [budgetError, setBudgetError] = useState('')
 
+  // 로그인한 사람의 내역을 불러온다
+  useEffect(() => {
+    if (uid === null) return undefined
+    let cancelled = false
+    repository
+      .list(uid)
+      .then((list) => {
+        if (cancelled) return
+        setEntries(list)
+        setLoadError('')
+      })
+      .catch(() => {
+        if (cancelled) return
+        setLoadError('내역을 불러오지 못했어요. 새로고침해 주세요')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [repository, uid])
+
   // 계산은 utils 파일의 함수에게 맡긴다
   const thisMonth = toDateText(new Date()).slice(0, 7)
   const { incomeTotal, expenseTotal, balance } = calculateMonthlySummary(entries, thisMonth)
   const budgetResult = getBudgetStatus(expenseTotal, budget)
 
-  function handleSubmit(e) {
+  async function handleLogout() {
+    try {
+      await logOut()
+      navigate('/login')
+    } catch {
+      setLogoutError('로그아웃에 실패했어요. 다시 시도해 주세요')
+    }
+  }
+
+  async function handleSubmit(e) {
     e.preventDefault()
-    const value = Number(amount)
-    if (amount.trim() === '' || !Number.isFinite(value) || value <= 0) {
-      setError('금액은 0보다 큰 숫자로 입력하세요')
+    if (saving) return
+
+    // 내역 만들기와 금액 검사는 Factory(createEntry)에게 맡긴다
+    let entry
+    try {
+      entry = createEntry({ type, amount, category, memo })
+    } catch (err) {
+      setError(err.message)
       return
     }
+
     setError('')
-    const newEntry = {
-      id: Date.now(),
-      type,
-      amount: value,
-      category,
-      memo,
-      date: toDateText(new Date()),
+    setSaveError('')
+    setSaving(true)
+    try {
+      const saved = await repository.add(uid, entry)
+      setEntries((prev) => sortNewestFirst([...prev, saved]))
+      setAmount('')
+      setMemo('')
+    } catch {
+      // 저장에 실패하면 목록에 넣지 않고 실패했다고 알려 준다
+      setSaveError('저장하지 못했어요. 잠시 후 다시 시도해 주세요')
+    } finally {
+      setSaving(false)
     }
-    setEntries([...entries, newEntry])
-    setAmount('')
-    setMemo('')
   }
 
   function handleBudgetSubmit(e) {
@@ -88,7 +120,7 @@ function MainPage() {
 
   return (
     <div className="page">
-        <div className="page-header">
+      <div className="page-header">
         <h1>나의 지출 노트</h1>
         <div className="user-box">
           <span className="label">{user ? user.email : ''}</span>
@@ -169,16 +201,22 @@ function MainPage() {
             <option>기타</option>
           </select>
           <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="메모" />
-          <button type="submit">등록</button>
+          <button type="submit" disabled={saving}>
+            {saving ? '저장 중...' : '등록'}
+          </button>
         </form>
         {error && <p className="error">{error}</p>}
+        {saveError && <p className="error">{saveError}</p>}
       </section>
 
       <section className="card">
         <h2>내역 목록</h2>
-        {entries.length === 0 ? (
+        {loading && <p className="hint">불러오는 중...</p>}
+        {!loading && loadError && <p className="error">{loadError}</p>}
+        {!loading && !loadError && entries.length === 0 && (
           <p className="hint">아직 등록한 내역이 없어요. 위에서 첫 내역을 등록해 보세요.</p>
-        ) : (
+        )}
+        {!loading && !loadError && entries.length > 0 && (
           <ul className="entry-list">
             {entries.map((entry) => (
               <li key={entry.id} className="entry">
