@@ -7,7 +7,7 @@ import { logOut } from '../auth/authService'
 import { useAuth } from '../auth/useAuth'
 import { createEntry } from '../domain/entry'
 import { canModify } from '../domain/entryRules'
-import { sortNewestFirst } from '../domain/sortEntries'
+import { sortNewestFirst, sortEntries, sortStrategies } from '../domain/sortEntries'
 import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
 import { createFirestoreBudgetRepository } from '../repositories/budgetRepository'
 
@@ -26,6 +26,7 @@ function MainPage() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [sortKey, setSortKey] = useState('newest')
 
   // 등록/수정 입력칸 (editingId가 null이면 등록, 값이 있으면 그 내역을 수정하는 중)
   const [editingId, setEditingId] = useState(null)
@@ -88,6 +89,8 @@ function MainPage() {
   const { incomeTotal, expenseTotal, balance } = calculateMonthlySummary(entries, thisMonth)
   const budgetResult = getBudgetStatus(expenseTotal, budget)
   const budgetState = budget === null ? null : getBudgetState(expenseTotal, budget)
+  // 정렬은 화면에 보여 줄 때만 한다 (고른 정렬 방법은 Strategy가 맡는다)
+  const sortedEntries = sortEntries(entries, sortKey)
 
   async function handleLogout() {
     try {
@@ -312,6 +315,16 @@ function MainPage() {
 
       <section className="card">
         <h2>내역 목록</h2>
+        <div className="form-row">
+          <span className="label">정렬</span>
+          <select value={sortKey} onChange={(e) => setSortKey(e.target.value)}>
+            {Object.entries(sortStrategies).map(([key, strategy]) => (
+              <option key={key} value={key}>
+                {strategy.label}
+              </option>
+            ))}
+          </select>
+        </div>
         {actionError && <p className="error">{actionError}</p>}
         {loading && <p className="hint">불러오는 중...</p>}
         {!loading && loadError && <p className="error">{loadError}</p>}
@@ -320,7 +333,7 @@ function MainPage() {
         )}
         {!loading && !loadError && entries.length > 0 && (
           <ul className="entry-list">
-            {entries.map((entry) => (
+            {sortedEntries.map((entry) => (
               <li key={entry.id} className="entry">
                 <div className="entry-info">
                   <span className={entry.type === 'income' ? 'badge badge-income' : 'badge badge-expense'}>
