@@ -291,3 +291,31 @@ button:hover {
   color: var(--sub);
   border: 1px solid var(--line);
 }
+.form-row {
+  flex-wrap: wrap;
+}
+
+.entry-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.small-button {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  background: var(--card);
+  color: var(--sub);
+  border: 1px solid var(--line);
+}
+
+.danger-button {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
+.entry-locked {
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--sub);
+}
