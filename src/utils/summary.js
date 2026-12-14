@@ -1,3 +1,5 @@
+import { getBudgetState } from '../domain/budgetState'
+
 // 한 달치 내역으로 수입 합계, 지출 합계, 잔액을 계산한다
 // entries: 내역 목록, monthText: '2026-11' 같은 달 글자
 export function calculateMonthlySummary(entries, monthText) {
@@ -24,14 +26,8 @@ export function getBudgetStatus(expenseTotal, budget) {
 
   const usedPercent = ((expenseTotal / budget) * 100).toFixed(1)
 
-  let status
-  if (expenseTotal > budget) {
-    status = '초과'
-  } else if (expenseTotal * 100 >= budget * 70) {
-    status = '주의'
-  } else {
-    status = '정상'
-  }
+  // 상태 판단은 상태 객체(State 패턴)에게 맡긴다
+  const status = getBudgetState(expenseTotal, budget).name
 
   return { status, usedPercent }
 }
