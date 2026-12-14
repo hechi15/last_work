@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toDateText } from '../utils/date'
 import { calculateMonthlySummary, getBudgetStatus } from '../utils/summary'
+import { getBudgetState } from '../domain/budgetState'
 import { logOut } from '../auth/authService'
 import { useAuth } from '../auth/useAuth'
 import { createEntry } from '../domain/entry'
@@ -9,13 +10,6 @@ import { canModify } from '../domain/entryRules'
 import { sortNewestFirst } from '../domain/sortEntries'
 import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
 import { createFirestoreBudgetRepository } from '../repositories/budgetRepository'
-
-// 예산 상태 글자 -> 색 이름표
-const statusClass = {
-  정상: 'status-ok',
-  주의: 'status-warn',
-  초과: 'status-over',
-}
 
 function MainPage() {
   const navigate = useNavigate()
@@ -93,6 +87,7 @@ function MainPage() {
   const thisMonth = toDateText(new Date()).slice(0, 7)
   const { incomeTotal, expenseTotal, balance } = calculateMonthlySummary(entries, thisMonth)
   const budgetResult = getBudgetStatus(expenseTotal, budget)
+  const budgetState = budget === null ? null : getBudgetState(expenseTotal, budget)
 
   async function handleLogout() {
     try {
@@ -272,7 +267,7 @@ function MainPage() {
             </p>
             <p>
               상태:{' '}
-              <span className={`status ${statusClass[budgetResult.status]}`}>{budgetResult.status}</span>{' '}
+              <span className={`status ${budgetState.cssClass}`}>{budgetResult.status}</span>{' '}
               (예산의 {budgetResult.usedPercent}% 사용)
             </p>
           </>
