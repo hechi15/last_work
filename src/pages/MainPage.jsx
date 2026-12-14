@@ -5,6 +5,7 @@ import { calculateMonthlySummary, getBudgetStatus } from '../utils/summary'
 import { logOut } from '../auth/authService'
 import { useAuth } from '../auth/useAuth'
 import { createEntry } from '../domain/entry'
+import { canModify } from '../domain/entryRules'
 import { sortNewestFirst } from '../domain/sortEntries'
 import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
 
@@ -28,10 +29,14 @@ function MainPage() {
   const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [actionError, setActionError] = useState('')
 
+  // 등록/수정 입력칸 (editingId가 null이면 등록, 값이 있으면 그 내역을 수정하는 중)
+  const [editingId, setEditingId] = useState(null)
   const [type, setType] = useState('expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState('식비')
+  const [date, setDate] = useState(toDateText(new Date()))
   const [memo, setMemo] = useState('')
   const [error, setError] = useState('')
 
@@ -77,6 +82,31 @@ function MainPage() {
     }
   }
 
+  function resetForm() {
+    setEditingId(null)
+    setType('expense')
+    setAmount('')
+    setCategory('식비')
+    setDate(toDateText(new Date()))
+    setMemo('')
+    setError('')
+    setSaveError('')
+  }
+
+  // 수정 버튼: 내역의 값을 입력칸에 채운다 (이번 달 내역만)
+  function startEdit(entry) {
+    if (!canModify(entry)) return
+    setEditingId(entry.id)
+    setType(entry.type)
+    setAmount(String(entry.amount))
+    setCategory(entry.category)
+    setDate(entry.date)
+    setMemo(entry.memo)
+    setError('')
+    setSaveError('')
+    setActionError('')
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     if (saving) return
@@ -84,7 +114,7 @@ function MainPage() {
     // 내역 만들기와 금액 검사는 Factory(createEntry)에게 맡긴다
     let entry
     try {
-      entry = createEntry({ type, amount, category, memo })
+      entry = createEntry({ type, amount, category, memo, date: date === '' ? undefined : date })
     } catch (err) {
       setError(err.message)
       return
@@ -92,15 +122,50 @@ function MainPage() {
 
     setError('')
     setSaveError('')
+    setActionError('')
     setSaving(true)
     try {
-      const saved = await repository.add(uid, entry)
-      setEntries((prev) => sortNewestFirst([...prev, saved]))
-      setAmount('')
-      setMemo('')
+      if (editingId === null) {
+        const saved = await repository.add(uid, entry)
+        setEntries((prev) => sortNewestFirst([...prev, saved]))
+        setAmount('')
+        setMemo('')
+      } else {
+        const target = entries.find((item) => item.id === editingId)
+        if (!target || !canModify(target)) {
+          setSaveError('지난 달 내역은 바꿀 수 없어요')
+          return
+        }
+        await repository.update(editingId, entry)
+        setEntries((prev) =>
+          sortNewestFirst(prev.map((item) => (item.id === editingId ? { ...item, ...entry } : item))),
+        )
+        resetForm()
+      }
     } catch {
-      // 저장에 실패하면 목록에 넣지 않고 실패했다고 알려 준다
-      setSaveError('저장하지 못했어요. 잠시 후 다시 시도해 주세요')
+      // 실패하면 목록을 바꾸지 않고 실패했다고 알려 준다
+      setSaveError(
+        editingId === null
+          ? '저장하지 못했어요. 잠시 후 다시 시도해 주세요'
+          : '수정하지 못했어요. 잠시 후 다시 시도해 주세요',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(entry) {
+    if (!canModify(entry)) return
+    if (!window.confirm('이 내역을 삭제할까요?')) return
+
+    setActionError('')
+    setSaving(true)
+    try {
+      await repository.remove(entry.id)
+      setEntries((prev) => prev.filter((item) => item.id !== entry.id))
+      if (editingId === entry.id) resetForm()
+    } catch {
+      setActionError('삭제하지 못했어요. 잠시 후 다시 시도해 주세요')
     } finally {
       setSaving(false)
     }
@@ -180,7 +245,7 @@ function MainPage() {
       </section>
 
       <section className="card">
-        <h2>내역 등록</h2>
+        <h2>{editingId === null ? '내역 등록' : '내역 수정'}</h2>
         <form className="form-row" onSubmit={handleSubmit}>
           <select value={type} onChange={(e) => setType(e.target.value)}>
             <option value="expense">지출</option>
@@ -200,10 +265,16 @@ function MainPage() {
             <option>문화</option>
             <option>기타</option>
           </select>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="메모" />
           <button type="submit" disabled={saving}>
-            {saving ? '저장 중...' : '등록'}
+            {saving ? '저장 중...' : editingId === null ? '등록' : '수정 저장'}
           </button>
+          {editingId !== null && (
+            <button type="button" className="small-button" onClick={resetForm} disabled={saving}>
+              취소
+            </button>
+          )}
         </form>
         {error && <p className="error">{error}</p>}
         {saveError && <p className="error">{saveError}</p>}
@@ -211,6 +282,7 @@ function MainPage() {
 
       <section className="card">
         <h2>내역 목록</h2>
+        {actionError && <p className="error">{actionError}</p>}
         {loading && <p className="hint">불러오는 중...</p>}
         {!loading && loadError && <p className="error">{loadError}</p>}
         {!loading && !loadError && entries.length === 0 && (
@@ -227,6 +299,28 @@ function MainPage() {
                   <span className="entry-category">{entry.category}</span>
                   {entry.memo !== '' && <span className="entry-memo">{entry.memo}</span>}
                   <div className="entry-date">{entry.date}</div>
+                  {canModify(entry) ? (
+                    <div className="entry-actions">
+                      <button
+                        type="button"
+                        className="small-button"
+                        onClick={() => startEdit(entry)}
+                        disabled={saving}
+                      >
+                        수정
+                      </button>
+                      <button
+                        type="button"
+                        className="small-button danger-button"
+                        onClick={() => handleDelete(entry)}
+                        disabled={saving}
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="entry-locked">지난 달 내역은 바꿀 수 없어요</div>
+                  )}
                 </div>
                 <strong className={entry.type === 'income' ? 'income' : 'expense'}>
                   {entry.type === 'income' ? '+' : '-'}
