@@ -8,6 +8,7 @@ import { createEntry } from '../domain/entry'
 import { canModify } from '../domain/entryRules'
 import { sortNewestFirst } from '../domain/sortEntries'
 import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
+import { createFirestoreBudgetRepository } from '../repositories/budgetRepository'
 
 // 예산 상태 글자 -> 색 이름표
 const statusClass = {
@@ -21,6 +22,7 @@ function MainPage() {
   const { user } = useAuth()
   const uid = user ? user.uid : null
   const repository = useMemo(() => createFirestoreTransactionRepository(), [])
+  const budgetRepository = useMemo(() => createFirestoreBudgetRepository(), [])
   const [logoutError, setLogoutError] = useState('')
 
   // 내역: Firestore에서 불러온다
@@ -40,10 +42,11 @@ function MainPage() {
   const [memo, setMemo] = useState('')
   const [error, setError] = useState('')
 
-  // 예산: 아직 정하지 않았으면 null
+  // 예산: 아직 정하지 않았으면 null (Firestore에서 불러온다)
   const [budget, setBudget] = useState(null)
   const [budgetInput, setBudgetInput] = useState('')
   const [budgetError, setBudgetError] = useState('')
+  const [budgetSaving, setBudgetSaving] = useState(false)
 
   // 로그인한 사람의 내역을 불러온다
   useEffect(() => {
@@ -67,6 +70,24 @@ function MainPage() {
       cancelled = true
     }
   }, [repository, uid])
+
+  // 로그인한 사람의 이번 달 예산을 불러온다
+  useEffect(() => {
+    if (uid === null) return undefined
+    let cancelled = false
+    const month = toDateText(new Date()).slice(0, 7)
+    budgetRepository
+      .get(uid, month)
+      .then((savedBudget) => {
+        if (!cancelled) setBudget(savedBudget)
+      })
+      .catch(() => {
+        if (!cancelled) setBudgetError('예산을 불러오지 못했어요. 새로고침해 주세요')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [budgetRepository, uid])
 
   // 계산은 utils 파일의 함수에게 맡긴다
   const thisMonth = toDateText(new Date()).slice(0, 7)
@@ -171,16 +192,28 @@ function MainPage() {
     }
   }
 
-  function handleBudgetSubmit(e) {
+  async function handleBudgetSubmit(e) {
     e.preventDefault()
+    if (budgetSaving) return
+
     const value = Number(budgetInput)
     if (budgetInput.trim() === '' || !Number.isFinite(value) || value <= 0) {
       setBudgetError('예산은 0보다 큰 숫자로 입력하세요')
       return
     }
+
     setBudgetError('')
-    setBudget(value)
-    setBudgetInput('')
+    setBudgetSaving(true)
+    try {
+      await budgetRepository.set(uid, thisMonth, value)
+      setBudget(value)
+      setBudgetInput('')
+    } catch {
+      // 저장에 실패하면 예산을 바꾸지 않고 실패했다고 알려 준다
+      setBudgetError('예산을 저장하지 못했어요. 잠시 후 다시 시도해 주세요')
+    } finally {
+      setBudgetSaving(false)
+    }
   }
 
   return (
@@ -225,7 +258,9 @@ function MainPage() {
             }}
             placeholder="월 예산 (예: 300000)"
           />
-          <button type="submit">예산 정하기</button>
+          <button type="submit" disabled={budgetSaving}>
+            {budgetSaving ? '저장 중...' : '예산 정하기'}
+          </button>
         </form>
         {budgetError && <p className="error">{budgetError}</p>}
         {budgetResult === null ? (
