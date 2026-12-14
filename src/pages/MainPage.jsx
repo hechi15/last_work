@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toDateText } from '../utils/date'
-import { calculateMonthlySummary, getBudgetStatus } from '../utils/summary'
-import { getBudgetState } from '../domain/budgetState'
 import { logOut } from '../auth/authService'
 import { useAuth } from '../auth/useAuth'
-import { createEntry } from '../domain/entry'
-import { canModify } from '../domain/entryRules'
 import { sortNewestFirst, sortEntries, sortStrategies } from '../domain/sortEntries'
+import { createExpenseService, RuleError } from '../services/expenseService'
 import { createFirestoreTransactionRepository } from '../repositories/transactionRepository'
 import { createFirestoreBudgetRepository } from '../repositories/budgetRepository'
 
@@ -15,8 +12,15 @@ function MainPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const uid = user ? user.uid : null
-  const repository = useMemo(() => createFirestoreTransactionRepository(), [])
-  const budgetRepository = useMemo(() => createFirestoreBudgetRepository(), [])
+  // 화면이 쓰는 기능은 입구(expenseService) 하나로 모았다 (Facade 패턴)
+  const service = useMemo(
+    () =>
+      createExpenseService({
+        transactionRepository: createFirestoreTransactionRepository(),
+        budgetRepository: createFirestoreBudgetRepository(),
+      }),
+    [],
+  )
   const [logoutError, setLogoutError] = useState('')
 
   // 내역: Firestore에서 불러온다
@@ -47,8 +51,8 @@ function MainPage() {
   useEffect(() => {
     if (uid === null) return undefined
     let cancelled = false
-    repository
-      .list(uid)
+    service
+      .loadEntries(uid)
       .then((list) => {
         if (cancelled) return
         setEntries(list)
@@ -64,15 +68,15 @@ function MainPage() {
     return () => {
       cancelled = true
     }
-  }, [repository, uid])
+  }, [service, uid])
 
   // 로그인한 사람의 이번 달 예산을 불러온다
   useEffect(() => {
     if (uid === null) return undefined
     let cancelled = false
     const month = toDateText(new Date()).slice(0, 7)
-    budgetRepository
-      .get(uid, month)
+    service
+      .loadBudget(uid, month)
       .then((savedBudget) => {
         if (!cancelled) setBudget(savedBudget)
       })
@@ -82,13 +86,15 @@ function MainPage() {
     return () => {
       cancelled = true
     }
-  }, [budgetRepository, uid])
+  }, [service, uid])
 
-  // 계산은 utils 파일의 함수에게 맡긴다
+  // 요약 계산과 예산 상태는 입구에게 한 번에 맡긴다
   const thisMonth = toDateText(new Date()).slice(0, 7)
-  const { incomeTotal, expenseTotal, balance } = calculateMonthlySummary(entries, thisMonth)
-  const budgetResult = getBudgetStatus(expenseTotal, budget)
-  const budgetState = budget === null ? null : getBudgetState(expenseTotal, budget)
+  const { incomeTotal, expenseTotal, balance, budgetResult, budgetState } = service.getOverview(
+    entries,
+    budget,
+    thisMonth,
+  )
   // 정렬은 화면에 보여 줄 때만 한다 (고른 정렬 방법은 Strategy가 맡는다)
   const sortedEntries = sortEntries(entries, sortKey)
 
@@ -114,7 +120,7 @@ function MainPage() {
 
   // 수정 버튼: 내역의 값을 입력칸에 채운다 (이번 달 내역만)
   function startEdit(entry) {
-    if (!canModify(entry)) return
+    if (!service.canModifyEntry(entry)) return
     setEditingId(entry.id)
     setType(entry.type)
     setAmount(String(entry.amount))
@@ -130,14 +136,7 @@ function MainPage() {
     e.preventDefault()
     if (saving) return
 
-    // 내역 만들기와 금액 검사는 Factory(createEntry)에게 맡긴다
-    let entry
-    try {
-      entry = createEntry({ type, amount, category, memo, date: date === '' ? undefined : date })
-    } catch (err) {
-      setError(err.message)
-      return
-    }
+    const input = { type, amount, category, memo, date: date === '' ? undefined : date }
 
     setError('')
     setSaveError('')
@@ -145,46 +144,49 @@ function MainPage() {
     setSaving(true)
     try {
       if (editingId === null) {
-        const saved = await repository.add(uid, entry)
+        const saved = await service.addEntry(uid, input)
         setEntries((prev) => sortNewestFirst([...prev, saved]))
         setAmount('')
         setMemo('')
       } else {
         const target = entries.find((item) => item.id === editingId)
-        if (!target || !canModify(target)) {
-          setSaveError('지난 달 내역은 바꿀 수 없어요')
-          return
-        }
-        await repository.update(editingId, entry)
+        const updated = await service.updateEntry(target, input)
         setEntries((prev) =>
-          sortNewestFirst(prev.map((item) => (item.id === editingId ? { ...item, ...entry } : item))),
+          sortNewestFirst(prev.map((item) => (item.id === editingId ? updated : item))),
         )
         resetForm()
       }
-    } catch {
-      // 실패하면 목록을 바꾸지 않고 실패했다고 알려 준다
-      setSaveError(
-        editingId === null
-          ? '저장하지 못했어요. 잠시 후 다시 시도해 주세요'
-          : '수정하지 못했어요. 잠시 후 다시 시도해 주세요',
-      )
+    } catch (err) {
+      if (err instanceof RuleError) {
+        // 입력이 잘못됐거나 규칙에 어긋난 경우
+        setError(err.message)
+      } else {
+        // 저장에 실패하면 목록을 바꾸지 않고 실패했다고 알려 준다
+        setSaveError(
+          editingId === null
+            ? '저장하지 못했어요. 잠시 후 다시 시도해 주세요'
+            : '수정하지 못했어요. 잠시 후 다시 시도해 주세요',
+        )
+      }
     } finally {
       setSaving(false)
     }
   }
 
   async function handleDelete(entry) {
-    if (!canModify(entry)) return
+    if (!service.canModifyEntry(entry)) return
     if (!window.confirm('이 내역을 삭제할까요?')) return
 
     setActionError('')
     setSaving(true)
     try {
-      await repository.remove(entry.id)
+      await service.removeEntry(entry)
       setEntries((prev) => prev.filter((item) => item.id !== entry.id))
       if (editingId === entry.id) resetForm()
-    } catch {
-      setActionError('삭제하지 못했어요. 잠시 후 다시 시도해 주세요')
+    } catch (err) {
+      setActionError(
+        err instanceof RuleError ? err.message : '삭제하지 못했어요. 잠시 후 다시 시도해 주세요',
+      )
     } finally {
       setSaving(false)
     }
@@ -194,21 +196,17 @@ function MainPage() {
     e.preventDefault()
     if (budgetSaving) return
 
-    const value = Number(budgetInput)
-    if (budgetInput.trim() === '' || !Number.isFinite(value) || value <= 0) {
-      setBudgetError('예산은 0보다 큰 숫자로 입력하세요')
-      return
-    }
-
     setBudgetError('')
     setBudgetSaving(true)
     try {
-      await budgetRepository.set(uid, thisMonth, value)
-      setBudget(value)
+      const saved = await service.saveBudget(uid, thisMonth, budgetInput)
+      setBudget(saved)
       setBudgetInput('')
-    } catch {
+    } catch (err) {
       // 저장에 실패하면 예산을 바꾸지 않고 실패했다고 알려 준다
-      setBudgetError('예산을 저장하지 못했어요. 잠시 후 다시 시도해 주세요')
+      setBudgetError(
+        err instanceof RuleError ? err.message : '예산을 저장하지 못했어요. 잠시 후 다시 시도해 주세요',
+      )
     } finally {
       setBudgetSaving(false)
     }
@@ -342,7 +340,7 @@ function MainPage() {
                   <span className="entry-category">{entry.category}</span>
                   {entry.memo !== '' && <span className="entry-memo">{entry.memo}</span>}
                   <div className="entry-date">{entry.date}</div>
-                  {canModify(entry) ? (
+                  {service.canModifyEntry(entry) ? (
                     <div className="entry-actions">
                       <button
                         type="button"
